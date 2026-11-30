@@ -22,8 +22,7 @@ subroutine predictor
    ! Initialise to zero
 
 
-
-   !$omp parallel do default(shared) schedule(RUNTIME) private(ix,iy,idust,ivar, idim,dx_l,dx_r,dy_l,dy_r, dx_loc,drx,dry,dpx,dpy,dux,duy,dvx,dvy,dwx,dwy,r_rho,u,v,w,p,sr0,sp0,su0,sv0,sw0,radius_polar,vt,irho_spe, ivx_spe, ivy_spe, ivz_spe, ipscal,cot_th)
+   !$omp parallel do default(shared) schedule(static) private(ix,iy,idust,ivar, idim,dx_l,dx_r,dy_l,dy_r, dx_loc,drx,dry,dpx,dpy,dux,duy,dvx,dvy,dwx,dwy,r_rho,u,v,w,p,sr0,sp0,su0,sv0,sw0,radius_polar,vt,irho_spe, ivx_spe, ivy_spe, ivz_spe, ipscal,cot_th)
    do iy = 2, ny_max - 1
       do ix = 2, nx_max - 1
          radius_polar = radii(ix,iy)

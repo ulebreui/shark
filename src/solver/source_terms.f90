@@ -12,7 +12,7 @@ subroutine Source_terms
    end if
 
 #if GEOM==2
-   !$omp parallel do default(shared) schedule(RUNTIME) private(idust, ix,iy,S_r,S_l,P_l,P_r,rho_l,rho_r,vx_l,vx_r,vy_l,vy_r,r_l,r_r)
+   !$omp parallel do default(shared) schedule(static) private(idust, ix,iy,S_r,S_l,P_l,P_r,rho_l,rho_r,vx_l,vx_r,vy_l,vy_r,r_l,r_r)
    do iy = first_active_y, last_active_y
       do ix = first_active, last_active
 
@@ -31,7 +31,7 @@ subroutine Source_terms
 #endif
 
 #if GEOM==3
-   !$omp parallel do default(shared) schedule(RUNTIME) private(idust,ix,iy,cot_th,rr,dAx,dAy)
+   !$omp parallel do default(shared) schedule(static) private(idust,ix,iy,cot_th,rr,dAx,dAy)
    do iy = first_active_y, last_active_y
       do ix = first_active, last_active
          rr     = radii(ix,iy)
