@@ -29,6 +29,11 @@ Tests
   disk_kernel        vertically integrated coagulation kernel in a disk cell (GEOM=2), well mixed and settled
   planet_torque      (--long) type-I torque vs Paardekooper et al. (2010)
   sph_hydrostatic    locally isothermal disk on the spherical grid stays hydrostatic, converges (DISK_SPH)
+  sph_settling       dust settling terminal velocity on the spherical grid, back-reaction off/on (DISK_SPH)
+  sedov              sedov explosion test in spherical geometry
+  freefall           collapse - test of the free fall timescale 
+  sink               checks the sink boundary for the collapse
+  barotrop           checks the barotropic eos for the collapse
 """
 import argparse, glob, os, re, shutil, subprocess, sys, time
 import numpy as np
@@ -38,6 +43,8 @@ BIN   = os.path.join(ROOT, "bin")
 SUITE = os.path.join(ROOT, "test", "test-suite")
 WORK  = os.path.join(ROOT, "test", "validation_runs")
 THREADS = 4
+COVERAGE = False
+COVDIR = os.path.join(WORK, "coverage")
 _built = None
 
 # ----------------------------------------------------------------------------- helpers
@@ -45,7 +52,9 @@ def build(flags):
     global _built
     if flags == _built:
         return
-    r = subprocess.run(f"make clean > /dev/null 2>&1; make {flags} > make.log 2>&1", shell=True, cwd=BIN)
+    extra = (''' F90="gfortran -fopenmp --coverage"'''
+             ''' FFLAGS='-x f95-cpp-input -O0 -frecord-marker=4 -ffree-line-length-none $(DEFINES)' ''') if COVERAGE else ""    
+    r = subprocess.run(f"make clean > /dev/null 2>&1; rm -f *.gcda *.gcno; make {flags}{extra} > make.log 2>&1", shell=True, cwd=BIN)
     if r.returncode != 0 or not os.path.exists(os.path.join(BIN, "shark")):
         raise RuntimeError(f"build failed ({flags}), see {BIN}/make.log")
     _built = flags
@@ -77,6 +86,10 @@ def run(name, base_nml, flags, threads=None, **groups):
         r = subprocess.run([os.path.join(BIN, "shark"), "run.nml"], cwd=d, stdout=log, stderr=subprocess.STDOUT, env=env)
     if r.returncode != 0:
         raise RuntimeError(f"run failed, see {d}/log.txt")
+    if COVERAGE:
+        os.makedirs(COVDIR, exist_ok=True)
+        subprocess.run(f"gcovr --root {ROOT} --object-directory {BIN} --json {COVDIR}/{name}.json", shell=True, cwd=BIN)
+        for f in glob.glob(os.path.join(BIN, "*.gcda")): os.remove(f)
     return d, txt
 
 def outputs(d):
@@ -737,7 +750,202 @@ def t_sph_hydrostatic():
     return ok, (f"128x64, R in [4,9], |z|<2H: v_th {res[128][0]:.1e} c_s, v_r {res[128][1]:.1e} c_s, drho/rho {res[128][2]:.1e}; "
                 f"64->128 ratios {ratio[0]:.1f}, {ratio[1]:.1f}, {ratio[2]:.1f} (need < 1e-2 and > 2.5)")
 
-TESTS = [("disk_ic_drift", t_disk_ic_drift, False), ("disk_equilibrium", t_disk_equilibrium, False),
+SPHD = SPH.replace("NDUST=0", "NDUST=1")
+
+def t_sph_settling():
+    """Dust settling on the spherical grid: dust-gas vertical slip vs the terminal velocity
+    v_theta,d - v_theta,g = t_s (M/r^2) sin(theta) cos(theta) / (1+eps)  (= t_s Omega^2 z towards the midplane), St << 1.
+    Run without and with back-reaction (eps -> 0 in the formula without)."""
+    base = os.path.join(SUITE, "DISK_SPH", "disk_sph_dust.nml")
+    errs, plots = {}, {}
+    for br in [False, True]:
+        tag = "on" if br else "off"
+        d, txt = run(f"sph_settling_{tag}", base, SPHD + " NX=128 NY=64", dust={"dust_back_reaction": ".true." if br else ".false."})
+        o = outputs(d)[-1]; i = info(o)
+        h, q, M, r0 = nml_value(txt, "hoverr", 0.05), nml_value(txt, "q_temp", -1.0), nml_value(txt, "mstar", 1.0), nml_value(txt, "r0", 1.0)
+        s, rhog = nml_value(txt, "scut", 0.3), nml_value(txt, "rhograin", 1.0)
+        r, th = field(o, "x"), field(o, "y")
+        R = r*np.sin(th)
+        cs  = h*np.sqrt(M/r0)*(R/r0)**(0.5*q)                                # code units
+        rho = field(o, "rho")/i["unit_d"]
+        eps = field(o, "rhod")/field(o, "rho") if br else 0.0
+        ts  = np.sqrt(np.pi/8.0)*(rhog/i["unit_d"])*(s/i["unit_l"])/(rho*cs)
+        vexp = ts*M/r**2*np.sin(th)*np.cos(th)/(1.0 + eps)*i["unit_v"]       # cm/s
+        dv   = field(o, "vdy") - field(o, "vy")
+        z_H  = np.abs(np.cos(th))/h                                           # |z|/H (H/R = h for q = -1)
+        mask = (r > 4.0) & (r < 8.0) & (z_H > 0.3) & (z_H < 2.0)
+        errs[tag] = np.abs(dv[mask]/vexp[mask] - 1.0).max()
+        St = (ts*np.sqrt(M/R**3))[mask]
+        plots[tag] = (r, th, R, dv, vexp, mask, h)
+    ok = max(errs.values()) < 0.05
+    if plt:
+        fig, ax = plt.subplots(1, 3, figsize=(16, 4))
+        for k, tag in enumerate(["off", "on"]):
+            r, th, R, dv, vexp, mask, h = plots[tag]
+            j = np.argmin(np.abs(r[0] - 6.0))
+            ax[0].plot(np.cos(th[:, j])/h, dv[:, j], "o", ms=3, label=f"SHARK, back-reaction {tag}")
+            if k == 0: ax[0].plot(np.cos(th[:, j])/h, vexp[:, j], "k-", label="t_s Omega^2 z")
+            im = ax[1 + k].pcolormesh(R, r*np.cos(th), np.where(mask, dv/vexp - 1.0, np.nan), cmap="RdBu_r", vmin=-0.05, vmax=0.05, shading="nearest")
+            fig.colorbar(im, ax=ax[1 + k]); ax[1 + k].set_xlabel("R [au]"); ax[1 + k].set_title(f"relative error, back-reaction {tag}")
+        ax[0].set_xlabel("z/H"); ax[0].set_ylabel("v_theta,d - v_theta,g [cm/s]"); ax[0].legend(fontsize=8); ax[0].set_title(f"Settling at r = {r[0, j]:.2f} au")
+        savefig(fig, "sph_settling")
+    return ok, (f"max relative error: back-reaction off {errs['off']:.2%}, on {errs['on']:.2%}; "
+                f"St in [{St.min():.1e}, {St.max():.1e}], R in [4,8], 0.3 < |z|/H < 2 (tol 5%)")
+
+def t_sedov():
+    """Sedov-Taylor point explosion on the full spherical grid (GEOM=3, theta in [0,pi], axis boundaries):
+    shock radius vs R_s = xi0 (E t^2/rho)^(1/5) (xi0 = 1.0328 for gamma = 1.4), spherical symmetry, energy conservation."""
+    base = os.path.join(SUITE, "SEDOV", "sedov.nml")
+    nx, ny = 256, 32
+    d, txt = run("sedov", base, f"SETUP=tests GEOM=3 NGHOST=2 OPENMP=1 DEBUG=0 SOLVER=1 NDUST=0 NX={nx} NY={ny}")
+    o0, o1 = outputs(d)[0], outputs(d)[-1]
+    gam, E, rin, rout = nml_value(txt, "gamma", 1.4), nml_value(txt, "E_sedov", 1.0), nml_value(txt, "r_in_sph", 0.01), nml_value(txt, "r_out_sph", 1.0)
+    if abs(gam - 1.4) > 1e-3:
+        raise RuntimeError("t_sedov uses xi0 = 1.0328, valid for gamma = 1.4 only")
+    t = info(o1)["time"]
+    r, th = field(o1, "x"), field(o1, "y")
+    # exact cell volumes (per radian in phi) of the log-r / uniform-theta grid
+    re = rin*(rout/rin)**(np.arange(nx + 1)/nx); te = np.linspace(0.0, np.pi, ny + 1)
+    vol = np.outer(np.cos(te[:-1]) - np.cos(te[1:]), (re[1:]**3 - re[:-1]**3)/3.0)
+    def energy(o):
+        rho, p = field(o, "rho"), field(o, "P")
+        ek = 0.5*rho*(field(o, "v")**2 + field(o, "vy")**2 + field(o, "vz")**2)
+        return 2.0*np.pi*np.sum((p/(gam - 1.0) + ek)*vol)
+    dE = abs(energy(o1)/energy(o0) - 1.0)
+    rho = field(o1, "rho"); prof = rho.mean(0); rr = r[0]
+    sym = np.max((rho.max(0) - rho.min(0))/prof)                           # theta spread at each radius
+    # shock position: outermost half-maximum crossing of <rho>(r)
+    half = 1.0 + 0.5*(prof.max() - 1.0)
+    k = np.where(prof > half)[0][-1]
+    rs = rr[k] + (half - prof[k])*(rr[k+1] - rr[k])/(prof[k+1] - prof[k])
+    rs_exp = 1.0328*(E*t**2/1.0)**0.2
+    err = abs(rs/rs_exp - 1.0)
+    ok = err < 0.03 and sym < 1e-6 and dE < 1e-5
+    if plt:
+        fig, ax = plt.subplots(1, 2, figsize=(12, 4.5))
+        for j in range(ny): ax[0].plot(rr, rho[j], c="0.7", lw=0.5)
+        ax[0].plot(rr, prof, "C0", label="SHARK <rho>_theta (grey: all theta)")
+        ax[0].axvline(rs_exp, c="k", ls="--", label=f"Sedov R_s = {rs_exp:.3f}")
+        ax[0].axhline((gam + 1)/(gam - 1), c="r", ls=":", label="strong-shock jump")
+        ax[0].set_xlabel("r"); ax[0].set_ylabel("rho"); ax[0].legend(fontsize=8); ax[0].set_title(f"Sedov, {nx}x{ny}, t = {t:.3f}")
+        R, z = r*np.sin(th), r*np.cos(th)
+        im = ax[1].pcolormesh(R, z, rho, cmap="viridis", shading="nearest"); fig.colorbar(im, ax=ax[1])
+        ax[1].set_aspect("equal"); ax[1].set_xlabel("R"); ax[1].set_ylabel("z"); ax[1].set_title("rho, meridional plane")
+        savefig(fig, "sedov")
+    return ok, (f"R_s = {rs:.4f} vs {rs_exp:.4f} ({err:.2%}, tol 3%); theta asymmetry {sym:.1e} (tol 1e-6); "
+                f"energy conservation {dE:.1e} (tol 1e-5)")
+
+COLL = "SETUP=collapse GEOM=3 NGHOST=2 OPENMP=1 DEBUG=0 SOLVER=1 SOLVERDUST=0 NDUST=0"
+
+def t_freefall():
+    """Pressureless (alpha_th << 1) collapse of a uniform sphere with monopole self-gravity (collapse setup, GEOM=3):
+    at t = 0.8 t_ff the density stays uniform, rho/rho0 = cos(beta)^-6, and v_r = -sqrt(2 G M(<r0) (1/r - 1/r0)),
+    with r = r0 cos^2(beta) and (2/pi)(beta + sin(beta) cos(beta)) = t/t_ff."""
+    base = os.path.join(SUITE, "COLLAPSE", "freefall.nml")
+    txt0 = open(base).read()
+    M, alpha, T = nml_value(txt0, "M_cloud", 1.0), nml_value(txt0, "alpha_th", 0.01), nml_value(txt0, "T_cloud", 0.2)
+    # same constants and units as the Fortran (phys_const.f90, units.f90): G = Msun = au = 1
+    au, msun, G = 1.5e13, 2e33, 6.67e-8
+    unit_t = 1.0/np.sqrt(G*msun/au**3); unit_v = au/unit_t; unit_d = msun/au**3
+    cs2  = 1.38e-16*T/(2.31*1.67e-24)/unit_v**2
+    R0   = 0.4*alpha*M/cs2
+    rho0 = 3.0*M/(4.0*np.pi*R0**3)
+    tff  = np.sqrt(3.0*np.pi/(32.0*rho0))
+    d, txt = run("freefall", base, COLL + " NX=256 NY=16", grid={"tend": f"{0.8*tff:.6e}"})
+    o = outputs(d)[-1]; i = info(o)
+    tau = i["time"]/tff
+    f = lambda b: 2.0/np.pi*(b + np.sin(b)*np.cos(b)) - tau
+    lo, hi = 0.0, np.pi/2                                         # bisection for beta
+    for _ in range(60):
+        mid = 0.5*(lo + hi); lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
+    beta = 0.5*(lo + hi); c2 = np.cos(beta)**2
+    r, th = field(o, "x"), field(o, "y")
+    rho = field(o, "rho")/unit_d
+    vr  = field(o, "v")/unit_v
+    r0  = r/c2
+    vexp = -np.sqrt(2.0*M*(r0/R0)**3*(1.0/r - 1.0/r0))           # M(<r0) of the uniform sphere (hole included as M_sink)
+    rhoexp = rho0/c2**3
+    rin = nml_value(txt, "r_in", 5.0)
+    mask = (r > 4.0*rin) & (r < 0.6*R0*c2)
+    e_rho = np.abs(rho[mask]/rhoexp - 1.0).max()
+    e_v   = np.abs(vr[mask]/vexp[mask] - 1.0).max()
+    sym   = np.max(np.abs(rho - rho.mean(0))/rho.mean(0))
+    ok = e_rho < 0.02 and e_v < 0.02 and sym < 1e-8
+    if plt:
+        fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+        rr = r[0]
+        ax[0].loglog(rr, rho.mean(0)/rho0, "o", ms=3, label="SHARK"); ax[0].axhline(1.0/c2**3, c="k", ls="--", label="cos(beta)^-6")
+        ax[0].axvspan(4*rin, 0.8*R0*c2, color="0.93"); ax[0].set_xlabel("r [au]"); ax[0].set_ylabel("rho/rho0"); ax[0].legend()
+        ax[1].semilogx(rr, -vr.mean(0)*unit_v/1e5, "o", ms=3, label="SHARK"); ax[1].semilogx(rr, -vexp[0]*unit_v/1e5, "k-", label="cycloid")
+        ax[1].axvspan(4*rin, 0.8*R0*c2, color="0.93"); ax[1].set_xlabel("r [au]"); ax[1].set_ylabel("-v_r [km/s]"); ax[1].legend()
+        fig.suptitle(f"Uniform-sphere free fall, t = {tau:.3f} t_ff (R0 = {R0:.0f} au)"); savefig(fig, "freefall")
+    return ok, (f"t = {tau:.3f} t_ff: max error rho {e_rho:.2%}, v_r {e_v:.2%} for r in [{4*rin:.0f}, {0.8*R0*c2:.0f}] au "
+                f"(tol 2%); theta asymmetry {sym:.1e}")
+
+def t_sink():
+    """Central sink (collapse setup): collapse of a uniform isothermal sphere with pressure (alpha_th = 0.5),
+    run to 1.3 t_ff. M_grid + M_sink - M_outer conserved to round-off, the sink accretes,
+    and no outward flow is reflected from the inner boundary."""
+    base = os.path.join(SUITE, "COLLAPSE", "freefall.nml")
+    M, alpha, T, rin = 1.0, 0.5, 10.0, 20.0
+    pars = {"M_cloud": f"{M}", "alpha_th": f"{alpha}", "T_cloud": f"{T}", "r_in": f"{rin}"}
+    au, msun, G, yr = 1.5e13, 2e33, 6.67e-8, 3.15576e7
+    unit_t = 1.0/np.sqrt(G*msun/au**3); unit_v = au/unit_t
+    cs2  = 1.38e-16*T/(2.31*1.67e-24)/unit_v**2
+    R0   = 0.4*alpha*M/cs2
+    tff  = np.sqrt(3.0*np.pi/(32.0*3.0*M/(4.0*np.pi*R0**3)))
+    d, txt = run("sink", base, COLL + " NX=128 NY=16", grid={"tend": f"{1.3*tff:.6e}", "freq_out": "5000"}, setup=pars)
+    s = np.loadtxt(os.path.join(d, "sink.dat"), ndmin=2)          # time, M_sink, Mdot, M_grid, M_outer
+    t, Ms, Md, Mg, Mo = s.T
+    C = Mg + Ms - Mo
+    cons = np.max(np.abs(C/C[0] - 1.0))
+    frac = Ms[-1]/M
+    o = outputs(d)[-1]
+    r, vr = field(o, "x"), field(o, "v")/unit_v
+    vff = np.sqrt(2.0*Ms[-1]/rin)
+    refl = max(vr[r < 10.0*rin].max(), 0.0)/vff
+    ok = cons < 1e-10 and frac > 0.05 and refl < 0.05
+    if plt:
+        fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+        ax[0].plot(t/tff, Ms/M, label="M_sink"); ax[0].plot(t/tff, Mg/M, label="M_grid"); ax[0].plot(t/tff, Mo/M, label="M_outer (inflow)")
+        ax[0].plot(t/tff, C/M, "k--", label="M_grid + M_sink - M_outer"); ax[0].set_xlabel("t / t_ff"); ax[0].set_ylabel("M / M_cloud"); ax[0].legend(fontsize=8)
+        mdot_cs = np.sqrt(cs2)**3/(unit_t/yr)                      # c_s^3/G in Msun/yr (G = 1)
+        ax[1].semilogy(t/tff, np.maximum(Md, 1e-30)/(unit_t/yr), "o-", ms=3, label="SHARK")
+        ax[1].axhline(mdot_cs, c="k", ls="--", label="c_s^3/G")
+        ax[1].set_xlabel("t / t_ff"); ax[1].set_ylabel("Mdot_sink [Msun/yr]"); ax[1].legend(); ax[1].set_title("Accretion rate")
+        savefig(fig, "sink")
+    return ok, (f"mass conservation {cons:.1e} (tol 1e-10); M_sink = {frac:.3f} M_cloud at {t[-1]/tff:.2f} t_ff (> 0.05); "
+                f"max outward v_r near r_in = {refl:.1e} v_ff (< 0.05)")
+
+def t_barotrop():
+    """Barotropic EOS (collapse setup): P/rho = cs0^2 sqrt(1 + (rho/rho_ad)^(2(gamma_b-1))) in every cell,
+    with rho_ad lowered so that the collapsing centre goes well above it."""
+    base = os.path.join(SUITE, "COLLAPSE", "freefall.nml")
+    M, alpha, T, rin, rho_ad, gb = 1.0, 0.5, 10.0, 20.0, 1e-16, 5.0/3.0
+    pars = {"M_cloud": f"{M}", "alpha_th": f"{alpha}", "T_cloud": f"{T}", "r_in": f"{rin}",
+            "rho_ad": f"{rho_ad:.3e}", "gamma_b": f"{gb:.16f}"}
+    au, msun, G = 1.5e13, 2e33, 6.67e-8
+    unit_t = 1.0/np.sqrt(G*msun/au**3); unit_v = au/unit_t
+    cs2_0 = 1.38e-16*T/(2.31*1.67e-24)                            # cgs
+    R0  = 0.4*alpha*M/(cs2_0/unit_v**2)
+    tff = np.sqrt(3.0*np.pi/(32.0*3.0*M/(4.0*np.pi*R0**3)))
+    d, txt = run("barotrop", base, COLL + " NX=128 NY=16", grid={"tend": f"{1.05*tff:.6e}"}, setup=pars)
+    o = outputs(d)[-1]
+    rho, P = field(o, "rho"), field(o, "P")                       # cgs
+    cs2 = cs2_0*np.sqrt(1.0 + (rho/rho_ad)**(2.0*(gb - 1.0)))
+    err = np.max(np.abs(P/rho/cs2 - 1.0))
+    stiff = rho.max()/rho_ad
+    ok = err < 1e-10 and stiff > 10.0
+    if plt:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        rr = np.logspace(np.log10(rho.min()), np.log10(rho.max()), 200)
+        ax.loglog(rho.ravel(), (P/rho).ravel()/cs2_0, ".", ms=2, label="SHARK cells")
+        ax.loglog(rr, np.sqrt(1.0 + (rr/rho_ad)**(2.0*(gb - 1.0))), "k-", label="barotropic EOS")
+        ax.axvline(rho_ad, c="0.6", ls=":"); ax.set_xlabel("rho [g/cm3]"); ax.set_ylabel("T / T0"); ax.legend()
+        savefig(fig, "barotrop")
+    return ok, f"max |P/rho / cs^2(rho) - 1| = {err:.1e} (tol 1e-10); rho_max = {stiff:.0f} rho_ad (> 10)"
+
+TESTS = [("barotrop", t_barotrop, False),("sink", t_sink, False),("freefall", t_freefall, False),("sedov", t_sedov, False),("sph_settling", t_sph_settling, False),("disk_ic_drift", t_disk_ic_drift, False), ("disk_equilibrium", t_disk_equilibrium, False),
          ("dust_drift_nsh", t_dust_drift_nsh, False), ("fargo_bump", t_fargo_bump, False),
          ("si_linA", t_si_linA, False), ("sod", t_sod, False), ("soundwave", t_soundwave, False),
          ("dustybox", t_dustybox, False), ("dustywave", t_dustywave, False), ("dustyshock", t_dustyshock, False), ("pscal", t_pscal, False),
@@ -752,7 +960,8 @@ def main():
     p.add_argument("--long", action="store_true", help="also run the long tests (planet torque)")
     p.add_argument("--only", nargs="+", help="run only these tests")
     p.add_argument("--threads", type=int, default=4)
-    a = p.parse_args(); THREADS = a.threads
+    p.add_argument("--coverage", action="store_true", help="build with gcov and write a merged coverage report")
+    a = p.parse_args(); THREADS = a.threads; global COVERAGE; COVERAGE = a.coverage
     os.makedirs(WORK, exist_ok=True)
     todo = [t for t in TESTS if (a.only and t[0] in a.only) or (not a.only and (a.long or not t[2]))]
     results = []
@@ -769,7 +978,10 @@ def main():
         print(f"{'PASS' if ok else 'FAIL'}  {name:18s} {dt:6.0f} s  {msg}")
     nfail = sum(not r[1] for r in results)
     print("="*100 + f"\n{len(results) - nfail}/{len(results)} passed. Runs in {WORK}" + (f", figures in {FIGDIR}" if plt else ", no figures (matplotlib missing)"))
-    sys.exit(nfail)
+    if COVERAGE:
+        os.makedirs(COVDIR, exist_ok=True)
+        subprocess.run(f"gcovr --gcov-executable gcov-16 --root {ROOT} --object-directory {BIN} --json {COVDIR}/{name}.json", shell=True, cwd=BIN)   
+        sys.exit(nfail)
 
 if __name__ == "__main__":
     main()

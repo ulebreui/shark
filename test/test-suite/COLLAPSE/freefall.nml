@@ -1,0 +1,22 @@
+! Pressureless collapse of a uniform sphere, compile with SETUP=collapse GEOM=3 NDUST=0
+! tend is overwritten by run_tests.py (0.8 t_ff)
+
+&GRID_PARAMS
+freq_out   = 1000000
+CFL        = 0.5
+tend       = 1.0
+force_kick = .true.
+slope_type = 3
+/
+
+&SETUP_PARAMS
+r_in      = 5.0
+th_min    = 0.0
+th_max    = 3.141592653589793
+bc_th_min = 1
+bc_th_max = 1
+M_cloud   = 1.0
+alpha_th  = 0.01
+T_cloud   = 0.2
+/
+
