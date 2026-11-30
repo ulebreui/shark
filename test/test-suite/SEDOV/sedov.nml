@@ -1,0 +1,20 @@
+! Sedov-Taylor blast on the full spherical grid, compile with SETUP=tests GEOM=3 NDUST=0
+
+&GRID_PARAMS
+freq_out   = 1000000
+CFL        = 0.5
+tend       = 0.3
+gamma      = 1.4
+force_kick = .false.
+slope_type = 3
+/
+
+&SETUP_PARAMS
+test_case = 'sedov'
+E_sedov   = 1.0
+p_amb     = 1.0e-5
+r_inj     = 0.05
+r_in_sph  = 0.01
+r_out_sph = 1.0
+/
+

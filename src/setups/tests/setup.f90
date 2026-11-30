@@ -7,18 +7,22 @@ subroutine setup
   implicit none
   integer  :: ix, iy, idust, iv, ivdd
   real(dp) :: xx, kw, sn, mg, md, pitot, vdn, lbox
+  real(dp) :: vinj, e_inj
 
   call allocate_init
-#if GEOM==2
+#if GEOM==3
+  call gridinit_sph(r_in_sph, r_out_sph, 0.0d0, pi)  ! full sphere (sedov)
+#elif GEOM==2
   call gridinit(box_l, box_l_y, r_in_test)       ! polar grid (disk_kernel test)
 #else
   call gridinit(box_l, box_l_y)
 #endif
+
   allocate(uprim_condinit(1:nvar,1:nx_max,1:ny_max))
 
   q = 0.0d0
   iso_cs = 1
-  if (trim(test_case) == 'sod') iso_cs = 0
+  if (trim(test_case) == 'sod' .or. trim(test_case) == 'sedov') iso_cs = 0
   ! Direction of the 1D problem: coordinate, length and velocity component
   lbox = box_l; iv = ivx
   if (direction == 2) then
@@ -34,6 +38,18 @@ subroutine setup
   mg  = v_shock; md = eps_shock*v_shock
   pitot = mg*v_shock + cs0**2 + md*v_shock
   vdn = (pitot - sqrt(pitot**2 - 4.0d0*(mg + md)*cs0**2*mg))/(2.0d0*(mg + md))
+
+  ! Sedov: energy density so that E_sedov is deposited in the cells with r < r_inj (vol is per radian in phi)
+  e_inj = 0.0d0
+  if (trim(test_case) == 'sedov') then
+     vinj = 0.0d0
+     do iy = first_active_y, last_active_y
+        do ix = first_active, last_active
+           if (radii(ix,iy) < r_inj) vinj = vinj + vol(ix,iy)
+        end do
+     end do
+     e_inj = E_sedov/(2.0d0*pi*vinj)
+  end if
 
   do iy = 1, ny_max
      do ix = 1, nx_max
@@ -67,6 +83,11 @@ subroutine setup
            else
               q(irho,ix,iy) = mg/vdn; q(iv,ix,iy) = vdn
            end if
+        case ('sedov')
+           q(irho,ix,iy) = 1.0d0
+           q(iP,ix,iy)   = p_amb
+           if (radii(ix,iy) < r_inj) q(iP,ix,iy) = (gamma - 1.0d0)*e_inj
+           cs(ix,iy) = sqrt(gamma*q(iP,ix,iy)/q(irho,ix,iy))
         case default
            print *, 'Unknown test_case: ', trim(test_case)
            stop
@@ -167,7 +188,7 @@ subroutine read_setup_params(ilun,nmlfile)
   character(len=70) :: nmlfile
   integer :: io, ilun
   namelist/setup_params/test_case,box_l,box_l_y,cs0,amp,nwave,sod_rho_l,sod_p_l,sod_rho_r,sod_p_r,x_disc, &
-       & eps_dust,ts_dust,vd0,vg0,v_shock,eps_shock,K_drag,rho_frag,h_test,r_in_test,direction,ps_amp
+       & eps_dust,ts_dust,vd0,vg0,v_shock,eps_shock,K_drag,rho_frag,h_test,r_in_test,direction,ps_amp,E_sedov,p_amb,r_inj,r_in_sph,r_out_sph
   read(13,setup_params,IOSTAT=io)
   rewind(13)
   if (io /= 0) then

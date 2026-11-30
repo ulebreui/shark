@@ -7,12 +7,19 @@ subroutine setup
   integer :: ix, iy
   real(dp) :: rr, RR_cyl, cs2, hr2
   real(dp) :: rd_in, rd_out
+  integer :: idust
   call allocate_init
   call gridinit_sph(r_in, r_out, th_min, th_max)
   allocate(uprim_condinit(1:nvar,1:nx_max,1:ny_max))
 
   q = 0.0d0
   iso_cs = 1
+#if NDUST>0
+  do idust = 1, ndust
+     sdust(idust)         = scut/unit_l      ! single size, scut in cm (DUST_PARAMS)
+     epsilondust(:,idust) = dust2gas
+  end do
+#endif
   do iy = 1, ny_max
      do ix = 1, nx_max
         rr  = radii(ix,iy)
@@ -25,6 +32,14 @@ subroutine setup
         q(ivy ,ix,iy) = 0.0d0
         q(ivz ,ix,iy) = sqrt(Mstar/RR_cyl)*sqrt((p_dens+q_temp)*hr2 + 1.0d0 + q_temp - q_temp*RR_cyl/rr)
         q(iP  ,ix,iy) = q(irho,ix,iy)*cs2
+#if NDUST>0
+        do idust = 1, ndust
+           q(irhod(idust),ix,iy) = dust2gas*q(irho,ix,iy)
+           q(ivdx(idust) ,ix,iy) = 0.0d0
+           q(ivdy(idust) ,ix,iy) = 0.0d0
+           q(ivdz(idust) ,ix,iy) = RR_cyl*sqrt(Mstar/rr**3)      ! circular orbit, no pressure support
+        end do
+#endif
      end do
   end do
 
@@ -196,13 +211,21 @@ end subroutine update_force_setup
 
 
 #if NDUST>0
-! TODO: Epstein stopping time
 subroutine compute_tstop
   use parameters
   use commons
   use units
   implicit none
-  tstop = 1.0d30
+  integer :: idust, ix, iy
+  !$omp parallel do default(shared) schedule(static) private(idust,ix,iy)
+  do iy = 1, ny_max
+     do ix = 1, nx_max
+        do idust = 1, ndust
+           tstop(idust,ix,iy) = sqrt(pi/8.0d0)*(rhograin/unit_d)*sdust(idust)/(q(irho,ix,iy)*cs(ix,iy))
+        end do
+     end do
+  end do
+  !$omp end parallel do
 end subroutine compute_tstop
 #endif
 

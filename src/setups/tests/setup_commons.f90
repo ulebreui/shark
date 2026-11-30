@@ -48,4 +48,11 @@ module setup_parameters
 
   real(dp), dimension(:,:,:), allocatable :: uprim_condinit   ! initial state (fixed boundaries)
 
+  ! Sedov (GEOM=3): point explosion on the full spherical grid, energy E_sedov deposited inside r_inj
+  real(dp) :: E_sedov   = 1.0d0
+  real(dp) :: p_amb     = 1.0d-5
+  real(dp) :: r_inj     = 0.05d0
+  real(dp) :: r_in_sph  = 0.01d0
+  real(dp) :: r_out_sph = 1.0d0
+
 end module setup_parameters

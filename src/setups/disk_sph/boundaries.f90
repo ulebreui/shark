@@ -32,6 +32,8 @@ subroutine th_ghost(ix, ig, ia, im)
   use commons
   implicit none
   integer, intent(in) :: ix, ig, ia, im
+  integer :: idust
+  real(dp) :: fd, rhod_g
   real(dp) :: f, rho_g
   f     = u_prim(irho,ix,ia)/uprim_condinit(irho,ix,ia)
   rho_g = uprim_condinit(irho,ix,ig)*f
@@ -40,4 +42,15 @@ subroutine th_ghost(ix, ig, ia, im)
   u_prim(ivz ,ix,ig) = uprim_condinit(ivz,ix,ig)*f                       ! rho*v_phi (v_phi from IC)
   u_prim(ivy ,ix,ig) = -u_prim(ivy,ix,im)/u_prim(irho,ix,im)*rho_g        ! reflecting v_theta
   u_prim(iP  ,ix,ig) = uprim_condinit(iP,ix,ig)*f                        ! isothermal: unused
+
+#if NDUST>0
+  do idust = 1, ndust
+     fd     = u_prim(irhod(idust),ix,ia)/uprim_condinit(irhod(idust),ix,ia)
+     rhod_g = uprim_condinit(irhod(idust),ix,ig)*fd
+     u_prim(irhod(idust),ix,ig) = rhod_g
+     u_prim(ivdx(idust) ,ix,ig) = uprim_condinit(ivdx(idust),ix,ig)*fd
+     u_prim(ivdz(idust) ,ix,ig) = uprim_condinit(ivdz(idust),ix,ig)*fd
+     u_prim(ivdy(idust) ,ix,ig) = -u_prim(ivdy(idust),ix,im)/u_prim(irhod(idust),ix,im)*rhod_g
+  end do
+#endif
 end subroutine th_ghost
