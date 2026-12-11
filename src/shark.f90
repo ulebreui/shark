@@ -68,6 +68,8 @@ subroutine time_loop
   outputing    = .false.
   call setup_preloop ! Anything that must be done before the time loop and that is setup dependent
 
+  call check_density_floor ! Warns if the density floor smallr is not negligible compared to the initial density
+
 
 
   !Actual time loop, continues until continue_sim=.false.
@@ -194,3 +196,34 @@ subroutine prompt
     write (*,*) ' You are using ',OMP_GET_MAX_THREADS(),' threads'
 #endif    
 end subroutine prompt
+
+
+
+!Warns the user if the density floor smallr is too close to the initial gas density.
+!When rho reaches smallr, ctoprim floors q(irho) but not u_prim(irho): mass and momentum are no longer conserved
+!and the run can blow up (e.g. strong rarefactions in driven isothermal turbulence).
+subroutine check_density_floor
+  use parameters
+  use commons
+  implicit none
+  integer  :: i
+  real(dp) :: rho_min_ini
+
+  if (smallr_warn <= 0.0d0) return
+
+  rho_min_ini = huge(1.0d0)
+  do i=1,ncells
+    if (active_cell(i)==1) rho_min_ini = min(rho_min_ini,u_prim(i,irho))
+  end do
+
+  if (smallr > smallr_warn*rho_min_ini) then
+    print *, '########################################################################################################################################'
+    print *, 'WARNING: the density floor smallr = ',smallr,' is too close to the minimum initial gas density ',rho_min_ini
+    print *, '         smallr/rho_min = ',smallr/rho_min_ini,' > smallr_warn = ',smallr_warn
+    print *, '         Mass and momentum are not conserved in cells that reach the floor. Consider setting in &GRID_PARAMS:'
+    print *, '         smallr = ',1.0d-10*rho_min_ini
+    print *, '         (set smallr_warn <= 0 to disable this check)'
+    print *, '########################################################################################################################################'
+  end if
+
+end subroutine check_density_floor

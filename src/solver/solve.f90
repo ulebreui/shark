@@ -82,7 +82,7 @@ if(charging) then
         call total_current
         call total_dust_current
         call b_unit_vector
-        call magnetocompressive_speed !Needed for the commom HLL solver to work
+        call magnetocompressive_speed !Needed for the common HLL solver to work
      
         if (call_electric_field) call electric_field
 
@@ -138,7 +138,7 @@ if (charging) then
 #if MHD==1
     if(dusty_nonideal_MHD) then 
 
-       if (apply_Lorentz_force_implicit) call magnetic_drag !Calculations made with q(:,:) (primitive var). The various terms are split.
+       !if (apply_Lorentz_force_implicit) call magnetic_drag !Calculations made with q(:,:) (primitive var). The various terms are split.
        call primtoc !to update u_prim
 
        if (apply_Lorentz_force_explicit) call Lorentz_force_explicit_terms !Working with q. Must be called before source_terms.
@@ -151,7 +151,7 @@ if (charging) then
     if(ideal_MHD) then !Ideal MHD on the gas. The Lorentz force on the charged grains leads to gyromotion of the drift vector. If apply_Lorentz_force_implicit=False, grains are neutral.
 
         call b_unit_vector
-        if (apply_Lorentz_force_implicit) call magnetic_drag_ideal_MHD !Charged dust grains (but not backreacting on the magnetic field)
+        !if (apply_Lorentz_force_implicit) call magnetic_drag_ideal_MHD !Charged dust grains (but not backreacting on the magnetic field)
         call primtoc
 
     endif
@@ -218,9 +218,10 @@ endif
     !!Initialization of velocity/acceleration modes to be done within setup
 #if NY==1
      !call driven_turbulence !works only in 1D - 1.5D
-     if (phase_drift) then
+     if (ou_forcing) then
+        call ou_update !Ornstein-Uhlenbeck evolution of the forcing coefficients
+     else if (phase_drift) then
         call kick_phase_drift
-        iseed_phase_drift = iseed_phase_drift + 1
      end if 
 
      call add_driven_turb_kick
@@ -293,10 +294,20 @@ subroutine ctoprim
   !$OMP PRIVATE(i,idust,emag,ekin)
   !$OMP DO
   do i = 1,ncells
-    q(i,irho)             = max(u_prim(i,irho),smallr)
+
+    if (u_prim(i,irho) < smallr) then
+      if (u_prim(i,irho) <= 0.0d0) then
+        u_prim(i,ivx) = 0.0d0
+        u_prim(i,ivy) = 0.0d0
+        u_prim(i,ivz) = 0.0d0
+      end if
+      u_prim(i,irho) = smallr
+    end if
+    q(i,irho)             = u_prim(i,irho)
     q(i,ivx)              = u_prim(i,ivx)/u_prim(i,irho)
     q(i,ivy)              = u_prim(i,ivy)/u_prim(i,irho)
     q(i,ivz)              = u_prim(i,ivz)/u_prim(i,irho)
+
     
     ekin = half*u_prim(i,irho)*((u_prim(i,ivx)/u_prim(i,irho))**2.0) + half*u_prim(i,irho)*((u_prim(i,ivy)/u_prim(i,irho))**2.0) + half*u_prim(i,irho)*((u_prim(i,ivz)/u_prim(i,irho))**2.0)
 

@@ -21,6 +21,7 @@ module hydro_commons
   real(dp):: smallr = 1d-27
   real(dp):: smallp = 1d-27
   real(dp):: smallc = 1d-27
+  real(dp):: smallr_warn = 1d-6 ! Warn at startup if smallr > smallr_warn * (min initial gas density). <=0 disables the check
 
 
   integer :: slope_type=1 ! minmod, 2 VL
