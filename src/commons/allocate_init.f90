@@ -110,6 +110,8 @@ subroutine allocate_init
 
 #if TURB>0
 
+  call set_turb_modes !Integer box harmonics, sets nb_turb_modes_driven
+
   allocate(k_turb_driven(1:nb_turb_modes_driven))
   allocate(random_array_ax(1:nb_turb_modes_driven))
   allocate(random_array_ay(1:nb_turb_modes_driven))
@@ -130,6 +132,10 @@ subroutine allocate_init
   random_array_phix=0.0d0
   random_array_phiy=0.0d0
   random_array_phiz=0.0d0
+  allocate(ou_cx(1:nb_turb_modes_driven),ou_sx(1:nb_turb_modes_driven))
+  allocate(ou_cy(1:nb_turb_modes_driven),ou_sy(1:nb_turb_modes_driven))
+  allocate(ou_cz(1:nb_turb_modes_driven),ou_sz(1:nb_turb_modes_driven))
+  ou_cx=0.0d0; ou_sx=0.0d0; ou_cy=0.0d0; ou_sy=0.0d0; ou_cz=0.0d0; ou_sz=0.0d0
 
 
 
