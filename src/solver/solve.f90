@@ -286,12 +286,12 @@ subroutine ctoprim
 
   implicit none
   integer :: i,idust,ipscal
-  real(dp):: ekin,cs_eos,barotrop,emag
+  real(dp):: ekin,cs_eos,barotrop,emag,rhod_floor
 
   ! Gas related primitive quantities
   !$OMP PARALLEL &
   !$OMP DEFAULT(SHARED)&
-  !$OMP PRIVATE(i,idust,emag,ekin)
+  !$OMP PRIVATE(i,idust,emag,ekin,rhod_floor)
   !$OMP DO
   do i = 1,ncells
 
@@ -322,6 +322,17 @@ subroutine ctoprim
     if(iso_cs==1 .or. non_standard_eos == 1) q(i,iP)  =  u_prim(i,irho)*cs(i)**2
 #if NDUST>0
     do idust = 1,ndust
+
+        rhod_floor = dust_ratio_min*u_prim(i,irho)
+        if (u_prim(i,irhod(idust)) < rhod_floor) then
+          if (u_prim(i,irhod(idust)) <= 0.0d0) then
+            u_prim(i,ivdx(idust)) = 0.0d0
+            u_prim(i,ivdy(idust)) = 0.0d0
+            u_prim(i,ivdz(idust)) = 0.0d0
+          end if
+          u_prim(i,irhod(idust)) = rhod_floor
+        end if
+
         q(i,irhod(idust)) = u_prim(i,irhod(idust))
         q(i,ivdx(idust))  = u_prim(i,ivdx(idust))/u_prim(i,irhod(idust))
         q(i,ivdy(idust))  = u_prim(i,ivdy(idust))/u_prim(i,irhod(idust))
