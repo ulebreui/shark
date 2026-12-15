@@ -197,7 +197,7 @@ subroutine charge
 
         ! Resistivities
         eta_o(i)=1.0d0/sigma_o(i)
-        eta_H(i)=sigma_H(i)/(sigma_p(i)*2.+sigma_h(i)**2.)
+        eta_H(i)=sigma_H(i)/(sigma_p(i)**2.+sigma_h(i)**2.)
         eta_a(i)=sigma_p(i)/(sigma_p(i)**2.+sigma_H(i)**2.)-1.0d0/sigma_o(i)
         !Hall factors
         do idust=1,ndust
