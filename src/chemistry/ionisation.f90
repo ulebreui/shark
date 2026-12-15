@@ -214,7 +214,7 @@ subroutine charge
 
         ! Resistivities
         eta_o(i)=1.0d0/sigma_o(i)
-        eta_H(i)=sigma_H(i)/(sigma_p(i)*2.+sigma_h(i)**2.)
+        eta_H(i)=sigma_H(i)/(sigma_p(i)**2.+sigma_h(i)**2.)
         eta_a(i)=sigma_p(i)/(sigma_p(i)**2.+sigma_H(i)**2.)-1.0d0/sigma_o(i)
 
         !Hall factors
@@ -282,7 +282,7 @@ subroutine charge
 
         ! Resistivities
         eta_o(i)=1.0d0/sigma_o(i)
-        eta_H(i)=sigma_H(i)/(sigma_p(i)*2.+sigma_h(i)**2.)
+        eta_H(i)=sigma_H(i)/(sigma_p(i)**2.+sigma_h(i)**2.)
         eta_a(i)=sigma_p(i)/(sigma_p(i)**2.+sigma_H(i)**2.)-1.0d0/sigma_o(i)
 
 
@@ -371,7 +371,7 @@ subroutine charge
      sigma_H(i)=-sigmas_ions*(omegas_ions*t_sions)/(1.0d0+(omegas_ions*t_sions)**2.0)-sigmas_el*(omegas_el*t_sel)/(1.0d0+(omegas_el*t_sel)**2.0)
      ! Resistivities
      eta_o(i)=1.0d0/sigma_o(i)
-     eta_H(i)=sigma_H(i)/(sigma_p(i)*2.+sigma_h(i)**2.)
+     eta_H(i)=sigma_H(i)/(sigma_p(i)**2.+sigma_h(i)**2.)
      eta_a(i)=sigma_p(i)/(sigma_p(i)**2.+sigma_H(i)**2.)-1.0d0/sigma_o(i)
 
 end do
@@ -448,10 +448,10 @@ subroutine res_electrons_ions
      sigma_H(i)=-sigmas_ions*(omegas_ions*t_sions)/(1.0d0+(omegas_ions*t_sions)**2.0)-sigmas_el*(omegas_el*t_sel)/(1.0d0+(omegas_el*t_sel)**2.0)
      ! Resistivities
      eta_o(i)=1.0d0/sigma_o(i)
-     eta_H(i)=sigma_H(i)/(sigma_p(i)*2.+sigma_h(i)**2.)
+     eta_H(i)=sigma_H(i)/(sigma_p(i)**2.+sigma_h(i)**2.)
      eta_a(i)=sigma_p(i)/(sigma_p(i)**2.+sigma_H(i)**2.)-1.0d0/sigma_o(i)
 
-      if (eta_a(i) > eta_AD_cap) eta_a(i) = eta_AD_cap
+      if (eta_a(i) > eta_AD_cap) eta_a(i) = eta_AD_cap !Without small dust grains in the computation of the resistivities, eta_AD is quite large at low densities, leading to small timesteps. We thus cap its value.
 
 end do
 
@@ -464,7 +464,7 @@ end subroutine res_electrons_ions
 
 #if MHD==1
 subroutine effective_diffusion_coef_induction
-!Resistivities for the setup with a single grain and no electron (Vallucci-Goy +25)
+!Resistivities for the setup with a single grain and no electron (Vallucci-Goy +25). The resistivities returned here are in cm**2/s
   use parameters
   use commons
   use units
@@ -1123,7 +1123,7 @@ subroutine analytical_charge  !(Fujii et. al 2011) and see Lebreuilly 2020.
 
     integer :: i,idust,iters,maxiter
     logical :: debug
-    real(dp) :: k_i_d,k_e_d,m_i,m_e,T,zeta,barotrop,y,fy,mu_i,mu_e,as_He_el,as_He_ions
+    real(dp) :: k_i_d,k_e_d,m_i,m_e,T,zeta,barotrop,y,fy,mu_i,mu_e,as_He_el,as_He_ions,zd_tot
 
 
 
@@ -1197,24 +1197,64 @@ subroutine analytical_charge  !(Fujii et. al 2011) and see Lebreuilly 2020.
 
                 zd(i,idust) = -ni(i)/(q(i,irhod(idust))/(4./3.*pi*smax**3*rhograin))
 
-                !zd(i,idust) = -ni(i)/(q(i,irhod(idust))/mdust(i,idust))
+
+
+                if(electrons .eqv. .false.) then
+
+                    ne(i) = 0.0d0
+
+                endif
 
          end do   
 
       if (dusty_nonideal_MHD) then !Tune electron density
 
         do i=1,ncells
-                ni(i) = 50*ni_coeff*1.0d-7*SQRT(q(i,irho)/(mu_gas*mH)/1.0d-3)
 
-                !zd(i,idust) = (ne(i)-ni(i))/(q(i,irhod(idust))/mdust(i,idust)) !Can be a problem
+                ni(i) = ni_coeff*1.0d-7*SQRT(q(i,irho)/(mu_gas*mH)/1.0d-3)
 
-                zd(i,1) = -12.515 !Can be a problem
-                zd(i,2) = -17.282
 
-                ne(i) = ni(i) + (q(i,irhod(1))/mdust(i,1))*zd(i,1) + (q(i,irhod(2))/mdust(i,1))*zd(i,2)
+                if (ndust==1) then
+                   zd(i,idust) = -ni(i)/(q(i,irhod(idust))/(mdust(i,idust)))
 
+                   if (electrons)  then 
+                     ne(i) = 0.9 * ni(i)
+                     zd(i,idust) = (ne(i)-ni(i))/(q(i,irhod(idust))/mdust(i,idust)) !Can be a problem
+                  endif
+
+                endif
+
+
+               if (ndust>1) then
+                  zd_tot = -ni(i)/ndust
+
+                  do idust=1,ndust
+                     zd(i,idust)= zd_tot / (q(i,irhod(idust))/(mdust(i,idust)))
+                  enddo
+
+
+                   if (electrons)  then 
+                     ne(i) = ni(i)/10
+                     zd_tot = (ne(i)-ni(i))/ndust
+
+                     do idust=1,ndust
+                        zd(i,idust)= zd_tot / (q(i,irhod(idust))/(mdust(i,idust)))
+                     enddo
+
+                  endif
+
+               endif
+
+                !zd(i,idust) = -ni(i)/(q(i,irhod(idust))/(4./3.*pi*smax**3*rhograin))
+
+                !zd(i,1) = -12.515 !Can be a problem
+                !zd(i,2) = -17.282
+
+                !if (electrons) ne(i) = ni(i) + (q(i,irhod(1))/mdust(i,1))*zd(i,1)
                ! if(i==817) print*,'ni(i)',ni(i)
                ! if(i==817) print*,'ne(i)',ne(i)
+               !ne(i) = ni(i) + (q(i,irhod(1))/mdust(i,1))*zd(i,1) + (q(i,irhod(2))/mdust(i,1))*zd(i,2)
+
 
 
                 !zd(i,3) = (0.333)*(ne(i)-ni(i))/(q(i,irhod(3))/mdust(i,3)) !Can be a problem
