@@ -49,6 +49,7 @@ subroutine dust_growth(verbose)
   ! Monomer size and binding energy
   a_mu     = size_mono/2.0d0
   Ebr_mono = Abr*gamma_grains**(5.0d0/3.0d0)*(a_mu)**(4.0d0/3.0d0)/estar_grains**(2.0d0/3.0d0)/(unit_v**2*unit_m)
+  if (Ebr_prescription) Ebr_mono = Ebr_mono_MD
   m_mono   = 4.0d0/3.0d0*pi*rhograin*(size_mono)**3./unit_m
 
   ! Mass redistribution of fragments

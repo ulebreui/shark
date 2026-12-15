@@ -74,6 +74,10 @@ module dust_parameters
   real(dp):: size_mono   = 1d-5    ! 0.1 micron
   real(dp):: slope_mono  = 3.5d0   ! Index of power law monomer size distribution
   real(dp):: sminstep    = 1d-5
+
+
+  logical  :: Ebr_prescription = .false. !To use results from laboratory experiments or simulations
+  real(dp) :: Ebr_mono_MD = 1.0d0 !Breaking energy between two monomers computed from molecular dynamics (MD) simulations. 
 end module dust_parameters
 
 module dust_commons

@@ -1,0 +1,62 @@
+!Short driven-turbulence test (about 2 L/cs), see analyse_forcing.py for build/run instructions
+ 
+&GRID_PARAMS
+tend = 4.0d12
+freq_out = 2000
+CFL = 0.800000000000000
+gamma = 1.666666666666667
+slope_type = 1
+/ 
+
+&SETUP_PARAMS
+box_l = 48136282805052720.000000000000000
+cs_0 = 24417.415445712111250
+rho_0 = 3.8577d-18
+beta_0 = 0.100000000000000
+St_0 = 0.010020309885711
+dust2gas_ratio(1) = 0.010000000000000
+delta_B = 0.000000000000000
+T_cloud = 10.000000000000000
+k_mag = 3.9158688568350635d-16
+/ 
+
+&TURB_PARAMS
+new_seed = .true.
+iseed = 0                    ! 0 = default seed of rans (same realisation every run). Use a nonzero value for other realisations
+Mach_nb_ini = 0.0d0
+driven_turb = .true.
+turb_compressive = .true.
+turb_solenoidal = .true.
+!corrector = 0.000000371576372
+corrector = 0.000000371576372
+
+corrector_sol = 0.00000024771758
+n_turb_min = 2               ! driven modes k_n = 2 pi n / box_l, n = n_turb_min..n_turb_max
+n_turb_max = 3
+turnover_time = 1971391399391.774169921875000   ! box_l/cs_0
+ou_forcing = .true.          ! Ornstein-Uhlenbeck coefficients (phase_drift is then ignored)
+t_corr = 1971391399391.774169921875000          ! correlation time of the forcing (<=0 : turnover_time)
+/ 
+
+&DUST_PARAMS
+drag = .true.
+i_coupled_species = 1
+smax = 0.001000000000000
+/ 
+
+&GRAVITY_PARAMS
+/ 
+
+&IONISATION_PARAMS
+charging = .true.
+ions = .true.
+electrons = .false.
+dusty_nonideal_MHD = .false.
+analytical_charging = .true.
+dusty_nonideal_MHD_no_electron = .true.
+hyper_diffusion = .true.
+apply_Lorentz_force_explicit = .true.
+analytical_charging_Shu = .true.
+Hall_effect = .true.
+/ 
+
