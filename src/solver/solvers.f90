@@ -2131,7 +2131,7 @@ subroutine solver_induction_hll(qleft,qright,flx,csl,csr,idim,i)
         !Hall effect introduces new waves
 
             cw_lft = eta_Hall_y_left*pi/(2*dx(i,1)) + dsqrt((eta_Hall_y_left*pi/(2*dx(i,1)))**2 + ca_lft**2) !Whistler wave
-            cw_rgt = eta_Hall_y_right*pi/(2*dx(i+1,1)) + dsqrt((eta_Hall_y_right*pi/(2*dx(i+1,1)))**2 + ca_rgt**2) !Whistler wave 
+            cw_rgt = eta_Hall_y_right*pi/(2*dx(i,1)) + dsqrt((eta_Hall_y_right*pi/(2*dx(i,1)))**2 + ca_rgt**2) !Whistler wave 
 
             S_rgt  = max(max(u_lft,u_rgt) +max(cw_lft,cw_rgt),0.0d0) 
             S_lft  = min(min(u_lft,u_rgt) -max(cw_lft,cw_rgt),0.0d0)
@@ -2611,25 +2611,13 @@ subroutine solver_common_induction_multifluid_hll(qleft,qright,flx,csl,csr,idim,
 
 
 
-        i_rho= irhod(idust)
 
-        i_u  = index_vdn(idust,idim)
-        i_v  = index_vdt(idust,idim)
-        i_w  = ivdz(idust)
-        !print *, idust, i_rho,i_n,i_t,i_z
 
-        !Dust momentum
-        u_rgt     = qright(i_u)
-        u_lft     = qleft(i_u)
-          !Dust transverse momentum
-        v_rgt     = qright(i_v)
-        v_lft     = qleft(i_v)
-          !Dust second transverse momentum
-        w_rgt     = qright(i_w)
-        w_lft     = qleft(i_w)
+        !Gas momentum
+        u_rgt   = qright(index_vn(idim))
+        u_lft   = qleft(index_vn(idim))
 
-        rho_rgt   = qright(i_rho)
-        rho_lft   = qleft(i_rho)
+        !Should we consider the max velocity of all the fluids ?
 
 
 
@@ -2642,8 +2630,8 @@ subroutine solver_common_induction_multifluid_hll(qleft,qright,flx,csl,csr,idim,
         if (Hall_effect) then
         !Hall effect introduces new waves
 
-            cw_lft = eta_H_left*pi/(2*dx(i,1)) + dsqrt((eta_H_left*pi/(2*dx(i,1)))**2 + c_ms_d_left**2) !Whistler wave
-            cw_rgt = eta_H_right*pi/(2*dx(i+1,1)) + dsqrt((eta_H_right*pi/(2*dx(i+1,1)))**2 + c_ms_d_right**2) !Whistler wave 
+            cw_lft = clight**2/(4*pi)*eta_H_left*pi/(2*dx(i,1)) + dsqrt((clight**2/(4*pi)*eta_H_left*pi/(2*dx(i,1)))**2 + c_ms_d_left**2) !Whistler wave. Careful: the resistivity needs to be in fine in cm**2/s
+            cw_rgt = clight**2/(4*pi)*eta_H_right*pi/(2*dx(i,1)) + dsqrt((clight**2/(4*pi)*eta_H_right*pi/(2*dx(i,1)))**2 + c_ms_d_right**2) !Whistler wave 
 
             S_rgt  = max(max(u_lft,u_rgt) +max(cw_lft,cw_rgt),0.0d0) 
             S_lft  = min(min(u_lft,u_rgt) -max(cw_lft,cw_rgt),0.0d0)

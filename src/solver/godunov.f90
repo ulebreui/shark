@@ -163,8 +163,8 @@ subroutine predictor
 
         if (dusty_nonideal_MHD) then
 
-            dJy = slope_limit(2.0d0*(abs(Jy(i)) - abs(Jy(il)))/(dx(i,1)+dx(il,1)),2.0d0*(abs(Jy(ir)) - abs(Jy(i)))/(dx(ir,1)+dx(i,1))) !Total current
-            dJz = slope_limit(2.0d0*(abs(Jz(i)) - abs(Jz(il)))/(dx(i,1)+dx(il,1)),2.0d0*(abs(Jz(ir)) - abs(Jz(i)))/(dx(ir,1)+dx(i,1)))
+            dJy = slope_limit(2.0d0*(Jy(i) - Jy(il))/(dx(i,1)+dx(il,1)),2.0d0*(Jy(ir) - Jy(i))/(dx(ir,1)+dx(i,1))) !Total current
+            dJz = slope_limit(2.0d0*(Jz(i) - Jz(il))/(dx(i,1)+dx(il,1)),2.0d0*(Jz(ir) - Jz(i))/(dx(ir,1)+dx(i,1)))
 
 
             dJdx_tot = slope_limit(2.0d0*(Jdx_tot(i) - Jdx_tot(il))/(dx(i,1)+dx(il,1)),2.0d0*(Jdx_tot(ir) - Jdx_tot(i))/(dx(ir,1)+dx(i,1))) !Total dust current
@@ -689,6 +689,10 @@ subroutine add_delta_u
   !$OMP DO
   do i = 1, ncells
     if(active_cell_predictor(i)==1) then
+
+#if NY==1
+    if(active_cell(i)==1 .or. active_cell(max(i-1,1))==1) then !Working with i = 2 (first ghost cell), leads to a call to il - 1 = i - 2 = 0 in the solvers (solve_wrapper). We thus use this trick (work in 1D only).
+#endif
       ix=ixx(i)
       iy=iyy(i)
 
@@ -749,6 +753,10 @@ subroutine add_delta_u
         end do
 #endif
 
+#if NY==1
+    endif !end of if loop set at line 694
+#endif
+
     end if
   end do
   !$OMP END DO
@@ -761,7 +769,7 @@ subroutine add_delta_u
         ix = ixx(i)
         iy = iyy(i)
 #if NY==1
-        il  = icell(ix+1,iy)
+        il  = icell(ix+1,iy) !It is confusing to call il the cell to the right (ix + 1)
         ! 1D case
         do ivar = 1, nvar
             u_prim(i,ivar)=u_prim(i,ivar)+(flux(i,ivar,1)*surf(i,1)-flux(il,ivar,1)*surf(il,1))/vol(i)*dt

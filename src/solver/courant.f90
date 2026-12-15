@@ -135,7 +135,7 @@ if (dusty_nonideal_MHD_no_electron) then !!Adapt timestep to hyper_diffusion in 
 
    if (Hall_effect) then
 
-      cw = abs(eta_eff_Hall_y(i))*pi/(2*dxx) + dsqrt((abs(eta_eff_Hall_y(i))*pi/(2*dxx))**2 + ca**2) 
+      cw = abs(eta_eff_Hall_y(i))*pi/(2*dxx) + dsqrt((abs(eta_eff_Hall_y(i))*pi/(2*dxx))**2 + ca**2) !Resistivities already in cm**2/s
 
       vmax = max(vmax,cw+vv)
 
@@ -149,7 +149,7 @@ endif
 
 if (dusty_nonideal_MHD) then !!Adapt timestep to to magnetocompressive modes, hyper_diffusion in induction equation and Lorentz force (source term)
 
-#if NDUST>1
+#if NDUST>0
 
    do idust=1,ndust
 
@@ -161,7 +161,7 @@ if (dusty_nonideal_MHD) then !!Adapt timestep to to magnetocompressive modes, hy
 
       if (Hall_effect) then
 
-         cw = abs(clight**2/(4*pi)*eta_H(i))*pi/(2*dxx) + dsqrt(((clight**2/(4*pi)*eta_H(i))*pi/(2*dxx))**2 + c_ms_d(i)**2)!Which ca should we use?
+         cw = abs(clight**2/(4*pi)*eta_H(i))*pi/(2*dxx) + dsqrt(((clight**2/(4*pi)*eta_H(i))*pi/(2*dxx))**2 + c_ms_d(i)**2)!eta_H is in s --> multiply by clight**2/(4*pi)*
          vmax = max(vmax,cw+vv)
 
          ! dt_cw(i) = CFL*(dxx/abs(cw+vv))
